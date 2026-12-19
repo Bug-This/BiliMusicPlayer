@@ -1,0 +1,57 @@
+{
+  "manifest_version": 3,
+  "name": "Bili Music Player",
+  "version": "0.3.0",
+  "icons": {
+    "16": "src/icons/16.png",
+    "32": "src/icons/32.png",
+    "48": "src/icons/48.png",
+    "128": "src/icons/128.png"
+  },
+  "description": "把 B 站视频片段当作独立歌曲收藏到歌单里播放。",
+  "permissions": [
+    "storage",
+    "offscreen",
+    "declarativeNetRequestWithHostAccess",
+    "tabs"
+  ],
+  "host_permissions": [
+    "https://www.bilibili.com/video/*",
+    "https://*.bilivideo.com/*",
+    "https://api.bilibili.com/*"
+  ],
+  "background": {
+    "service_worker": "src/background.js"
+  },
+  "action": {
+    "default_icon": {
+      "16": "src/icons/16.png",
+      "24": "src/icons/24.png",
+      "32": "src/icons/32.png",
+      "48": "src/icons/48.png"
+    },
+    "default_title": "Bili Music Player",
+    "default_popup": "src/popup/popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.bilibili.com/video/*"
+      ],
+      "css": [
+        "src/shared-ui.css",
+        "src/segments.css",
+        "src/turntable.css",
+        "src/content-style.css"
+      ],
+      "js": [
+        "src/lib/constants.js",
+        "src/lib/utils.js",
+        "src/lib/segments.js",
+        "src/lib/ui-common.js",
+        "src/content-script.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

@@ -1,0 +1,75 @@
+.bmp-popup-body {
+  width: 396px;
+  margin: 0;
+}
+
+.bmp-popup-root {
+  position: relative;
+  max-height: 590px;
+}
+
+.bmp-popup-root .bmp-panel-body { padding-top: 12px; }
+.bmp-app .bmp-transfer {
+  scroll-margin-block: 12px;
+  & > summary h3 svg { color: #58798c; }
+  & > details {
+    border-top: 1px solid var(--line);
+    scroll-margin-block: 10px;
+    & > summary { min-height: 44px; padding-left: 24px; }
+    & > summary:hover { color: var(--pink); }
+    & h3 { font-size: 13px; font-weight: 600; }
+    & h3 svg { width: 16px; height: 16px; }
+    & .bmp-transfer-row, & .bmp-form { padding-left: 24px; }
+  }
+  & #export-section h3 svg { color: var(--blue); }
+  & #clip-section h3 svg { color: var(--pink); }
+  & .bmp-transfer-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 2px 13px 12px;
+  }
+  & .bmp-folder { flex: 1; min-width: 0; position: relative; }
+  & .bmp-folder input, & .bmp-picker select {
+    height: 34px;
+    padding: 0 38px 0 11px;
+    border: 0;
+    border-radius: 10px;
+    background: var(--fog);
+    font-size: 13px;
+    text-overflow: ellipsis;
+  }
+  & .bmp-picker:is(:hover, :focus-within) select { background: var(--ice); }
+  & .bmp-picker:is(:hover, :focus-within) svg { color: var(--blue); }
+  & .bmp-folder button {
+    position: absolute;
+    inset: 0 0 auto auto;
+    width: 35px;
+  }
+  & .bmp-transfer-row > button { width: 34px; padding: 0; }
+  & .bmp-transfer-row > button svg { stroke-width: 2.4; }
+  & button[aria-busy="true"] svg { display: none; }
+  & button[aria-busy="true"]::before {
+    content: "";
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    animation: bmp-spin .8s linear infinite;
+  }
+}
+
+.floating {
+  width: 100%;
+  height: 100dvh;
+  overflow: hidden;
+  background: #f9f8fb;
+}
+
+.floating #bmp-popup {
+  height: 100dvh;
+  max-height: none;
+  background: var(--paper);
+  & .bmp-deck { height: 100%; }
+}

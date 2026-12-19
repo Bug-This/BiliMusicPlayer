@@ -1,0 +1,23 @@
+{
+  "name": "bili-music-player",
+  "private": true,
+  "version": "0.3.0",
+  "description": "Local test tooling for the Bili Music Player extension.",
+  "scripts": {
+    "icons": "PLAYWRIGHT_BROWSERS_PATH=.playwright-browsers node scripts/render-icons.js",
+    "package": "node scripts/package.js",
+    "test": "node --test scripts/*.test.js",
+    "playwright:install": "PLAYWRIGHT_BROWSERS_PATH=.playwright-browsers playwright install chromium",
+    "test:player": "PLAYWRIGHT_BROWSERS_PATH=.playwright-browsers node scripts/check-player.js",
+    "test:import": "PLAYWRIGHT_BROWSERS_PATH=.playwright-browsers node scripts/check-import.js",
+    "test:window": "PLAYWRIGHT_BROWSERS_PATH=.playwright-browsers node scripts/check-window.js",
+    "test:audio": "PLAYWRIGHT_BROWSERS_PATH=.playwright-browsers node scripts/check-audio.js",
+    "test:recovery": "PLAYWRIGHT_BROWSERS_PATH=.playwright-browsers node scripts/check-recovery.js",
+    "repro:long-playlist": "PLAYWRIGHT_BROWSERS_PATH=.playwright-browsers node scripts/repro-long-playlist.js",
+    "repro:cross-page": "PLAYWRIGHT_BROWSERS_PATH=.playwright-browsers node scripts/repro-cross-page.js",
+    "inspect:bilibili-pause": "PLAYWRIGHT_BROWSERS_PATH=.playwright-browsers node scripts/inspect-bilibili-pause.js"
+  },
+  "devDependencies": {
+    "playwright": "^1.59.1"
+  }
+}
