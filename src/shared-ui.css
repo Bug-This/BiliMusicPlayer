@@ -126,13 +126,31 @@
   & [data-role="volume-percent"]:empty { display: none; }
   & .bmp-status { flex: 1; font-size: 12px; color: var(--blue); text-align: right; }
   & .bmp-status[data-error="true"] { color: #c32b52; white-space: normal; overflow-wrap: anywhere; }
+  /* Reserve the scrollbar inside the existing inset, even before a list opens. */
+  & :is(.bmp-panel-body, .bmp-queue-list, .bmp-song-list, .bmp-parts) {
+    --rail: 8px;
+    --scroll-thumb: transparent;
+    scrollbar-gutter: stable;
+    overscroll-behavior: contain;
+    overflow: hidden auto;
+    &:is(:hover, :focus-visible) { --scroll-thumb: #747e9a66; }
+    &::-webkit-scrollbar { width: var(--rail); background: transparent; }
+    &::-webkit-scrollbar-track { margin-block: 6px; background: transparent; }
+    &::-webkit-scrollbar-thumb {
+      min-height: 28px;
+      border: 2px solid transparent;
+      border-radius: 8px;
+      background: var(--scroll-thumb) padding-box;
+    }
+    &::-webkit-scrollbar-thumb:hover { background-color: #939bb0; }
+    &::-webkit-scrollbar-thumb:active { background-color: var(--pink); }
+  }
+  & .bmp-panel-body:has(:is(.bmp-queue-list, .bmp-song-list, .bmp-parts):hover) {
+    --scroll-thumb: transparent;
+  }
   & .bmp-panel-body {
     min-height: 0;
-    overflow-y: auto;
-    overflow-x: hidden;
-    overscroll-behavior: contain;
-    scrollbar-width: thin;
-    padding: 3px 12px 24px;
+    padding: 3px calc(12px - var(--rail)) 24px 12px;
     background: linear-gradient(transparent, #f4f5f9 48px);
   }
   & .bmp-section {
@@ -418,7 +436,7 @@
     min-height: 44px;
     border-radius: 0 0 15px 15px;
     background: transparent;
-    padding: 0 14px;
+    padding: 0 13px;
     border-top: 1px solid var(--line);
   }
   & .bmp-queue-toggle[aria-expanded="true"] { border-radius: 0; }
@@ -432,10 +450,7 @@
   & .bmp-split svg, & .bmp-trim svg { width: 14px; }
   & .bmp-queue-list, & .bmp-song-list {
     max-height: 222px;
-    overflow: auto;
-    overscroll-behavior: contain;
-    scrollbar-width: thin;
-    padding: 0 9px 10px;
+    padding: 0 calc(9px - var(--rail)) 10px 9px;
     scroll-padding-block: 5px 10px;
   }
   & .bmp-queue-item, & .bmp-song-summary {
@@ -448,8 +463,8 @@
   }
   & .bmp-song-item + .bmp-song-item { border-top: 1px solid var(--line); }
   & .bmp-song-title, & .bmp-queue-name { flex: 1; font-size: 13px; font-weight: 500; }
-  & button.bmp-queue-name { justify-content: start; background: transparent; padding: 0 4px; gap: 9px; }
-  & .bmp-queue-name svg { width: 15px; color: var(--muted); }
+  & button.bmp-queue-name { justify-content: start; background: transparent; padding: 0 4px 0 0; gap: 4px; }
+  & .bmp-queue-name svg { width: 32px; padding-inline: 7px; color: var(--muted); }
   & .bmp-queue-item small { font-size: 11px; color: var(--muted); }
   & .bmp-queue-item[aria-current], & .bmp-song-item[data-active="true"] > summary {
     background: var(--blush);

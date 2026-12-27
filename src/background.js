@@ -663,6 +663,11 @@ async function addSongToPlaybackList(payload, favoriteId, playNext = false) {
   return { ok: true, song: state.songs[songId], state: state };
 }
 
+function splitBase(song) {
+  const suffix = " · " + BiliMusicUtils.preciseTime(song.startTime);
+  return song.name.endsWith(suffix) ? song.name.slice(0, -suffix.length) : song.name;
+}
+
 async function updateSong(payload, rangeOnly = false) {
   var state = await BiliMusicStorage.updateState(function (draft) {
     var song = draft.songs[payload.songId];
@@ -670,6 +675,7 @@ async function updateSong(payload, rangeOnly = false) {
       throw new Error("歌曲已移除");
     }
 
+    const oldName = song.name;
     if (rangeOnly) {
       if (draft.playback.currentSongId !== song.id || payload.updatedAt !== song.updatedAt) {
         throw new Error("歌曲已切换或修改，请重新打开裁剪");
@@ -683,7 +689,11 @@ async function updateSong(payload, rangeOnly = false) {
       song.description = payload.description || "";
     }
     const oldStart = song.startTime;
+    const base = splitBase(song);
     song.startTime = normalizeStartTime(payload.startTime);
+    if (oldStart !== song.startTime && song.name === oldName && base !== oldName) {
+      song.name = BiliMusicUtils.splitTitle(base, song.startTime);
+    }
     song.endTime = normalizeEndTime(payload.endTime, song.startTime);
     song.updatedAt = new Date().toISOString();
     const p = draft.playback;
@@ -935,9 +945,10 @@ async function splitSong({ songId, updatedAt, at, sessionId }) {
       throw new Error("歌曲已切换或修改，请重新选择切点");
     }
     const now = new Date().toISOString();
-    draft.songs[firstId] = { ...original, id: firstId, name: original.name + "（前段）",
+    const base = splitBase(original).replace(/（[前后]段）$/, "");
+    draft.songs[firstId] = { ...original, id: firstId, name: BiliMusicUtils.splitTitle(base, original.startTime),
       endTime: at, createdAt: now, updatedAt: now };
-    Object.assign(original, { name: original.name + "（后段）", startTime: at, updatedAt: now });
+    Object.assign(original, { name: BiliMusicUtils.splitTitle(base, at), startTime: at, updatedAt: now });
     function insertFirst(ids) {
       const index = ids.indexOf(songId);
       if (index < 0) return false;

@@ -17,9 +17,12 @@
       normalizedEndTime = null;
     }
 
+    // A single suffix might be an intentional title; only repair stacked ones.
+    const name = String(song.name || "未命名歌曲");
+    const base = name.replace(/(?:（[前后]段）){2,}$/, "");
     return {
       id: song.id,
-      name: String(song.name || "未命名歌曲"),
+      name: base === name ? name : BiliMusicUtils.splitTitle(base, normalizedStartTime),
       description: String(song.description || ""),
       bvid: String(song.bvid),
       page: Math.max(

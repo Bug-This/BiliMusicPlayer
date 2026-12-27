@@ -19,6 +19,7 @@ async function main() {
       '\nresolveAudio = async () => [chrome.runtime.getURL("test.wav")];\n');
     ctx = await chromium.launchPersistentContext("", {
       channel: process.env.PW_CHANNEL || "chromium", headless: true, viewport: { width: 396, height: 590 },
+      ignoreDefaultArgs: ["--hide-scrollbars"],
       args: ["--mute-audio", "--disable-extensions-except=" + dir, "--load-extension=" + dir]
     });
     ctx.setDefaultTimeout(6000);
@@ -216,7 +217,7 @@ async function main() {
     assert.ok((await seek(14.5)).ok);
     await click("#trim-button");
     await click("#trim-split");
-    await page.locator("#current-song-label").filter({ hasText: "后段" }).waitFor();
+    await page.locator("#current-song-label").filter({ hasText: "歌曲 1 · 00:14.5" }).waitFor();
     const split = await read();
     assert.equal(split.playback.isPlaying, false);
     assert.equal(split.playback.sessionId, sessionId);
@@ -227,7 +228,7 @@ async function main() {
     await click("#play-toggle-button");
     await page.locator('#play-toggle-button[title="暂停"]').waitFor();
     await click("#prev-button");
-    await page.locator("#current-song-label").filter({ hasText: "前段" }).waitFor();
+    await page.locator("#current-song-label").filter({ hasText: /^歌曲 1 · 00:00$/ }).waitFor();
     await click("#queue-toggle-button");
     const clearSearch = async id => {
       const input = page.locator("#" + id);
@@ -256,7 +257,7 @@ async function main() {
     await click('[data-action="split"]');
     await page.locator(".bmp-song-title").nth(4).waitFor();
     assert.deepEqual(await page.locator(".bmp-song-title").allTextContents(),
-      ["歌曲 1（前段）", "歌曲 1（后段）", "歌曲 3（前段）", "歌曲 3（后段）", "歌曲 4"]);
+      ["歌曲 1 · 00:00", "歌曲 1 · 00:14.5", "歌曲 3 · 00:00", "歌曲 3 · 00:28", "歌曲 4"]);
     await click("#library-section h3");
     await click("#export-section > summary");
     assert.equal(await page.locator("#import-panel").isVisible(), false);
@@ -320,7 +321,7 @@ async function main() {
     assert.equal(playing.playback.isPlaying, true);
     await click("#trim-button");
     await click("#trim-split");
-    await page.locator("#current-song-label").filter({ hasText: "前段）（后段" }).waitFor();
+    await page.locator("#current-song-label").filter({ hasText: /^歌曲 1 · 00:(?!00$)\d\d(?:\.\d+)?$/ }).waitFor();
     const live = await read();
     assert.equal(live.playback.sessionId, playing.playback.sessionId);
     assert.equal(live.playback.isPlaying, true);
@@ -333,11 +334,26 @@ async function main() {
         ...data.tracks[0], name: "歌曲 " + (i + 1)
       })) });
     assert.ok(imported.ok);
+    const horizontalEdges = selector => page.locator(selector).first().evaluate(node => {
+      const { left, right } = node.getBoundingClientRect();
+      return [left, right];
+    });
+    // Both scrollers overflow for a long list, but neither should displace controls.
+    const playerEdges = await horizontalEdges("#player-section");
+    assert.deepEqual(playerEdges, [12, 384]);
+    const playButton = await horizontalEdges("#play-toggle-button");
     await click("#library-section h3");
+    const rowEdges = await horizontalEdges(".bmp-song-summary");
+    await page.mouse.move(145, 458);
+    await snap("library-scroll");
+    assert.deepEqual(await horizontalEdges("#player-section"), playerEdges);
+    assert.deepEqual(await horizontalEdges("#play-toggle-button"), playButton);
     await page.locator("#search").fill("歌曲 152");
     assert.equal(await page.locator(".bmp-song-item:visible").count(), 1);
+    assert.deepEqual(await horizontalEdges(".bmp-song-item:visible > summary"), rowEdges);
     await clearSearch("search");
     assert.equal(await page.locator(".bmp-song-item:visible").count(), 152);
+    assert.deepEqual(await horizontalEdges(".bmp-song-summary"), rowEdges);
     assert.ok(await page.locator("#song-list").evaluate(list =>
       list.clientHeight === 222 && list.scrollHeight > 6000));
     assert.ok(await page.locator(".bmp-panel-body").evaluate(body => body.scrollHeight < 1000));
@@ -352,6 +368,43 @@ async function main() {
     await page.locator(".bmp-song-item").last().locator('[data-action="save"]').click();
     await page.locator(".bmp-song-item").last().locator('[data-action="save"]').waitFor({ state: "hidden" });
     await click("#library-section h3");
+    assert.deepEqual(await horizontalEdges("#player-section"), playerEdges);
+    await click("#play-playlist-button");
+    await page.locator("#queue-count-label").filter({ hasText: "152 首" }).waitFor();
+    await click("#queue-toggle-button");
+    assert.deepEqual(await horizontalEdges("#player-section"), playerEdges);
+    assert.deepEqual(await horizontalEdges(".bmp-queue-item"), rowEdges);
+    await page.locator("#queue-search").fill("歌曲 152");
+    assert.equal(await page.locator(".bmp-queue-item").count(), 1);
+    assert.deepEqual(await horizontalEdges(".bmp-queue-item"), rowEdges);
+    await clearSearch("queue-search");
+    await click("#queue-toggle-button");
+    // A toolbar popup may be shorter than 590 CSS pixels at desktop zoom.
+    for (const [width, height] of [[396, 502], [352, 425]]) {
+      await page.setViewportSize({ width, height });
+      const edges = [12, width - 12];
+      assert.deepEqual(await horizontalEdges("#player-section"), edges);
+      await click("#queue-toggle-button");
+      await click("#library-section h3");
+      assert.deepEqual(await horizontalEdges("#player-section"), edges);
+      const panel = page.locator(".bmp-panel-body");
+      assert.ok(await panel.evaluate(body => {
+        const rect = body.getBoundingClientRect();
+        return rect.bottom <= innerHeight && rect.right <= innerWidth &&
+          document.documentElement.clientWidth === innerWidth &&
+          document.documentElement.clientHeight === innerHeight && body.scrollHeight > body.clientHeight;
+      }), "Popup content should fit " + width + "x" + height);
+      await page.locator("#transfer-section > summary").scrollIntoViewIfNeeded();
+      await page.waitForFunction(() => {
+        const bottom = document.querySelector("#transfer-section").getBoundingClientRect().bottom;
+        return bottom <= document.querySelector(".bmp-panel-body").getBoundingClientRect().bottom + 1 &&
+          !window.scrollX && !window.scrollY;
+      });
+      await click("#library-section h3");
+      await click("#queue-toggle-button");
+      await panel.evaluate(body => { body.scrollTop = 0; });
+    }
+    await page.setViewportSize({ width: 396, height: 590 });
     await click("#transfer-section > summary");
     await click("#export-section > summary");
     const longId = (await read()).activePlaylistId;

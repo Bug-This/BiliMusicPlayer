@@ -497,10 +497,7 @@
     return { name: input("name") || fallback, description: input("description"), ...readRange(input("start"), input("end")) };
   }
 
-  function preciseTime(seconds) {
-    const [whole, fraction] = String(seconds).split(".");
-    return BiliMusicUtils.formatTime(Number(whole)) + (fraction ? "." + fraction : "");
-  }
+  const { preciseTime } = BiliMusicUtils;
 
   function mount(root, options) {
     root.classList.add("bmp-app");

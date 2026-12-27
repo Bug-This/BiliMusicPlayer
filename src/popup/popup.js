@@ -314,7 +314,18 @@
     });
   }
 
-  if (!floating) bindTransfer();
+  if (!floating) {
+    bindTransfer();
+    // Chromium sizes the toolbar popup from the document, but may grant less
+    // space. Request the natural height without making the viewport scroll.
+    const panel = root.querySelector(".bmp-panel-body");
+    const footer = root.querySelector("#back-to-top");
+    const size = new ResizeObserver(() => {
+      document.body.style.setProperty("--content-height", panel.scrollHeight + footer.offsetHeight + "px");
+    });
+    for (const section of panel.children) size.observe(section);
+    size.observe(footer);
+  }
 
   if (floating) {
     window.addEventListener("resize", () => {

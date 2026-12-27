@@ -29,6 +29,18 @@
       .join(":");
   }
 
+  function preciseTime(seconds) {
+    const [whole, fraction] = String(seconds).split(".");
+    return formatTime(Number(whole)) + (fraction ? "." + fraction : "");
+  }
+
+  function splitTitle(title, startTime) {
+    const suffix = " · " + preciseTime(startTime);
+    // Leave room for the timestamp within the playlist file's title limit.
+    const base = title.slice(0, 1024 - suffix.length).replace(/[\uD800-\uDBFF]$/, "").trimEnd();
+    return (base || "未命名歌曲") + suffix;
+  }
+
   function parseTimeInput(value) {
     if (value === null || value === undefined || value === "") {
       return null;
@@ -170,6 +182,8 @@
     cleanVideoTitle: cleanVideoTitle,
     clampNumber: clampNumber,
     formatTime: formatTime,
+    preciseTime: preciseTime,
+    splitTitle: splitTitle,
     generateId: generateId,
     getBvidFromUrl: getBvidFromUrl,
     getUrlObject: getUrlObject,

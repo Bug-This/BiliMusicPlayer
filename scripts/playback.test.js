@@ -377,6 +377,38 @@ for (const mode of ["sequential", "single", "shuffle"]) {
   });
 }
 
+test("splitting either half uses its absolute start without accumulating suffixes", async () => {
+  const { send, state } = setup();
+  await send("ADD_FAVORITE_TO_PLAYBACK", { songId: "B" });
+  const split = (songId, at) => send("SPLIT_SONG", { payload: {
+    songId, updatedAt: state().songs[songId].updatedAt, at
+  } });
+  const { firstId } = await split("B", 20);
+  await split("B", 20.125);
+  await split(firstId, 15);
+  const { playback, playlists, songs } = state();
+  assert.deepEqual(playlists[0].songIds.slice(1, -1), playback.listSongIds);
+  assert.deepEqual(playback.listSongIds.map(id => songs[id].name),
+    ["B · 00:10", "B · 00:15", "B · 00:20", "B · 00:20.125"]);
+  const edit = changes => send("UPDATE_SONG", { payload: { ...state().songs.B, songId: "B", ...changes } });
+  await edit({ startTime: 21 });
+  assert.equal(state().songs.B.name, "B · 00:21");
+  await edit({ name: "现场（前段）钢琴曲", startTime: 22 });
+  assert.equal(state().songs.B.name, "现场（前段）钢琴曲");
+  await split("B", 30);
+  assert.equal(state().songs.B.name, "现场（前段）钢琴曲 · 00:30");
+});
+
+test("repair stacked legacy split names but leave ordinary titles alone", async () => {
+  const { send } = setup();
+  const add = async name => (await send("ADD_SONG", { payload: {
+    bvid: "BVtest", page: 1, startTime: 3672, endTime: 3800, name
+  } })).song.name;
+  assert.equal(await add("现场（后段）（后段）（前段）"), "现场 · 1:01:12");
+  assert.equal(await add("现场（后段）"), "现场（后段）");
+  assert.equal(await add("演出 · 20:30"), "演出 · 20:30");
+});
+
 test("a stored pause position is still a split point after the audio document is gone", async () => {
   const { send, state } = setup(null, async () => ({ ok: true, elapsed: 6.125 }));
   await send("PLAY_ACTIVE_PLAYLIST");

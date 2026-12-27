@@ -1,11 +1,22 @@
+html { overflow: hidden; }
+
 .bmp-popup-body {
   width: 396px;
   margin: 0;
 }
 
+.bmp-popup-body:not(.floating) {
+  --popup-limit: 590px;
+  min-height: min(var(--popup-limit), var(--content-height, 0px));
+}
+
 .bmp-popup-root {
   position: relative;
-  max-height: 590px;
+}
+
+.bmp-popup-body:not(.floating) .bmp-popup-root {
+  max-width: 100vw;
+  max-height: min(var(--popup-limit), 100dvh);
 }
 
 .bmp-popup-root .bmp-panel-body { padding-top: 12px; }
