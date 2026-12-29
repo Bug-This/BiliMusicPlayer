@@ -81,6 +81,10 @@ async function main() {
       assert.ok(stalled.elapsed > 3 && stalled.elapsed < 6 && stalled.bufferedNext);
       await page.keyboard.press("ArrowDown");
       await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("Shift+ArrowUp");
+      await page.keyboard.press("Shift+ArrowUp");
+      await page.keyboard.press("Shift+ArrowUp");
+      await page.locator("#volume-feedback[data-clip]").filter({ hasText: "+1.5 dB" }).waitFor({ timeout: 2200 });
       await status.filter({ hasText: "正在重连" }).waitFor({ timeout: 10000 });
       trace("Reconnecting:", await inspect());
       release();
@@ -90,6 +94,7 @@ async function main() {
       trace("Recovered:", resumed);
       assert.equal(resumed.session, stalled.session);
       assert.equal(resumed.trimDb, -1);
+      assert.equal(resumed.clipTrimDb, 1.5);
       assert.ok(resumed.playing && resumed.bufferedNext && !resumed.recovering);
       assert.ok(resumed.elapsed > stalled.elapsed && resumed.elapsed < stalled.elapsed + 2);
       await page.locator("#current-song-label").filter({ hasText: "B" }).waitFor({ timeout: 6500 });
@@ -97,13 +102,21 @@ async function main() {
       const next = await inspect();
       assert.notEqual(next.id, stalled.id);
       assert.equal(next.trimDb, -1);
+      assert.equal(next.clipTrimDb, 0);
       await page.locator("#play-toggle-button").click();
       await page.locator('#play-toggle-button[title="继续播放"]').waitFor();
+      await page.keyboard.press("Shift+ArrowDown");
+      await page.locator("#volume-feedback[data-clip]").filter({ hasText: "-0.5 dB" }).waitFor({ timeout: 2200 });
       await worker.evaluate(() => chrome.offscreen.closeDocument());
       await page.reload();
       await page.locator('#play-toggle-button[title="继续播放"]').click();
       await page.locator('#play-toggle-button[title="暂停"]').waitFor();
       assert.equal((await inspect()).trimDb, -1);
+      assert.equal((await inspect()).clipTrimDb, -0.5);
+      await page.locator("#prev-button").click();
+      await page.locator("#current-song-label").filter({ hasText: "A" }).waitFor();
+      await page.locator('#play-toggle-button[title="暂停"]').waitFor();
+      assert.equal((await inspect()).clipTrimDb, 1.5);
       console.log("Manual volume persisted through recovery, automatic transition and offscreen recreation.");
     } catch (error) {
       console.error(await inspect(), await page.locator("#track-info").textContent());

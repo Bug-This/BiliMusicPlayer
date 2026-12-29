@@ -8,6 +8,7 @@ let sessionId = null;
 let playing = false;
 let normalizeAudio = true;
 let trimDb = 0;
+let clipTrimDb = 0;
 
 function report(type, fields = {}) {
   return chrome.runtime.sendMessage({ type, sessionId, songId: current?.song.id, ...fields });
@@ -263,14 +264,15 @@ function play(slot) {
 function applyOutput(slot, immediate = false) {
   const { audio, song } = slot;
   const existing = slot.level;
-  if ((normalizeAudio || trimDb) && audio.crossOrigin) slot.level ??= attachLevel(audio);
+  const manualDb = trimDb + clipTrimDb;
+  if ((normalizeAudio || manualDb) && audio.crossOrigin) slot.level ??= attachLevel(audio);
   if (slot.level) {
     audio.volume = 1;
     slot.level.reset(song, normalizeAudio, immediate || !existing);
-    slot.level.setTrim(trimDb, immediate || !existing);
+    slot.level.setTrim(manualDb, immediate || !existing);
   } else {
     // Opaque fallback streams cannot be connected to Web Audio.
-    audio.volume = Math.min(1, 10 ** (trimDb / 20));
+    audio.volume = Math.min(1, 10 ** (manualDb / 20));
   }
 }
 
@@ -303,6 +305,7 @@ async function start(message) {
   sessionId = message.sessionId;
   normalizeAudio = message.normalizeAudio !== false;
   trimDb = message.trimDb ?? 0;
+  clipTrimDb = message.clipTrimDb ?? 0;
   try {
     await slot.ready;
     if (slot !== current) return { ok: false };
@@ -331,6 +334,11 @@ async function handle(message) {
   }
   if (!current || sessionId !== message.sessionId) return { ok: false, error: "请先恢复播放" };
   switch (message.type) {
+    case "SET_CLIP_TRIM":
+      if (message.clipKey !== BiliMusicUtils.clipKey(current.song)) return { ok: true, ignored: true };
+      clipTrimDb = message.clipTrimDb;
+      if (current.loaded) applyOutput(current);
+      break;
     case "SET_NORMALIZATION":
       normalizeAudio = message.enabled;
       if (current.loaded) applyOutput(current);
@@ -340,7 +348,8 @@ async function handle(message) {
       const next = message.song;
       if (song.id !== next.id) return { ok: false };
       current.song = next;
-      current.level?.reset(next, normalizeAudio);
+      clipTrimDb = message.clipTrimDb ?? 0;
+      if (current.loaded) applyOutput(current);
       const pastEnd = next.endTime != null && audio.currentTime >= next.endTime;
       if (message.seekToStart || audio.currentTime < next.startTime || (pastEnd && !playing)) {
         audio.currentTime = next.startTime;
@@ -391,7 +400,7 @@ async function handle(message) {
       return { ...position(), playing, recovering: Boolean(current.replacement || current.retryAt),
         buffering: playing && performance.now() - current.lastProgress >= BUFFERING_MS,
         bufferedNext: Boolean(upcoming && upcoming.audio.readyState >= 3),
-        levelDb: current.level?.db ?? null };
+        levelDb: current.level?.db ?? null, clipTrimDb };
     case "QUEUE":
       preload(message.next);
       break;

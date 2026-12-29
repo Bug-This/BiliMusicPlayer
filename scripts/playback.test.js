@@ -158,18 +158,74 @@ test("deleting a favorite keeps the playing clip and its session intact", async 
   assert.equal(state().playback.currentSongId, "B");
 });
 
-test("playing a favorite preserves temporary tracks until explicitly replacing the list", async () => {
+test("a favorite starts ahead of temporary tracks until explicitly replacing the list", async () => {
   const { send, state } = setup();
   const { song } = await send("ADD_SONG_TO_PLAYBACK", { payload: { bvid: "BVtest", name: "temp" } });
-  await send("PLAY_SONG", { songId: "B", playlistId: "playlist_default" });
-  assert.deepEqual(state().playback.listSongIds, [song.id, "B"]);
+  await send("PLAY_FAVORITE", { songId: "B" });
+  assert.deepEqual(state().playback.listSongIds, ["B", song.id]);
+  assert.equal(state().playback.currentSongId, "B");
+  assert.equal(state().playback.isPlaying, true);
   await send("ADD_FAVORITE_TO_PLAYBACK", { songId: "C" });
   await send("ADD_FAVORITE_TO_PLAYBACK", { songId: "C" });
-  assert.deepEqual(state().playback.listSongIds, [song.id, "B", "C"]);
+  assert.deepEqual(state().playback.listSongIds, ["B", song.id, "C"]);
   await send("PLAY_ACTIVE_PLAYLIST");
   assert.deepEqual(state().playback.listSongIds, ["A", "B", "C"]);
   assert.equal(state().playback.currentSongId, "A");
   assert.equal(state().songs[song.id], undefined);
+});
+
+test("repeated favorite clicks during loading leave a single start and one next track", async () => {
+  const starts = [];
+  const preloads = [];
+  let finish;
+  const { send, state } = setup(null, async (type, session, data) => {
+    if (type === "QUEUE") preloads.push(data.next.id);
+    if (type === "START") {
+      starts.push(data.song.id);
+      if (starts.length === 1) await new Promise(resolve => { finish = resolve; });
+    }
+    return { ok: true };
+  });
+  await send("UPDATE_SONG", { payload: { songId: "B", startTime: 12, endTime: 40 } });
+  const pick = songId => send("PLAY_FAVORITE", { songId });
+  const started = pick("A");
+  await new Promise(resolve => setImmediate(resolve));
+  await pick("A");
+  await pick("B");
+  await pick("B");
+  finish();
+  await started;
+  assert.deepEqual(starts, ["A"]);
+  assert.deepEqual(preloads, ["B"]);
+  assert.deepEqual(state().playback.listSongIds, ["A", "B"]);
+  assert.deepEqual(state().playback.queueSongIds, ["B"]);
+});
+
+test("picking the paused favorite resumes from its saved position", async () => {
+  const starts = [];
+  const { send, state } = setup(null, async (type, session, data) => {
+    if (type === "START") starts.push(data.elapsed);
+    return { ok: true, elapsed: 12 };
+  });
+  await send("PLAY_ACTIVE_PLAYLIST");
+  await send("PAUSE_PLAYBACK");
+  await send("PLAY_FAVORITE", { songId: "A" });
+  assert.deepEqual(starts, [0, 12]);
+  assert.deepEqual(state().playback.queueSongIds, ["B", "C"]);
+});
+
+test("a favorite reuses the same clip across playlists without merging other parts or cuts", async () => {
+  const { send, state } = setup(null, async () => ({ ok: true }));
+  const clip = { bvid: "BVtest", page: 2, startTime: 12, endTime: 48 };
+  const { song } = await send("ADD_SONG_TO_PLAYBACK", { payload: clip });
+  const add = async fields => (await send("ADD_SONG", { payload: { ...clip, ...fields } })).song.id;
+  await send("PLAY_FAVORITE", { songId: await add({ name: "Renamed" }) });
+  assert.equal(state().playback.currentSongId, song.id);
+  const part = await add({ page: 3 });
+  const cut = await add({ startTime: 24 });
+  await send("PLAY_FAVORITE", { songId: part });
+  await send("PLAY_FAVORITE", { songId: cut });
+  assert.deepEqual(state().playback.listSongIds, [song.id, cut, part]);
 });
 
 test("single repeat applies to natural ends, manual skips still work", async () => {
@@ -283,6 +339,61 @@ test("saving non-contiguous selections commits all or none to the requested play
 });
 
 for (const mode of ["sequential", "single", "shuffle"]) {
+  test("favorite clicks respect playback, pause and upcoming order in " + mode, async () => {
+    const starts = [];
+    const { send, state } = setup(null, async (type, session, data) => {
+      if (type === "START") starts.push([data.song.id, data.elapsed]);
+      return { ok: true, elapsed: 5 };
+    });
+    const pick = songId => send("PLAY_FAVORITE", { songId });
+    const finish = () => {
+      const { currentSongId, sessionId } = state().playback;
+      return send("AUDIO_ENDED", { songId: currentSongId, sessionId },
+        { url: "chrome-extension://test/src/audio/player.html" });
+    };
+    await send("SET_PLAYBACK_MODE", { mode });
+    await pick("A");
+    assert.deepEqual(state().playback.listSongIds, ["A"]);
+    // Give the other records distinct ranges within the same video.
+    for (const [songId, startTime] of [["B", 12], ["C", 14]]) {
+      await send("UPDATE_SONG", { payload: { songId, startTime, endTime: 40 } });
+      await send("ADD_FAVORITE_TO_PLAYBACK", { songId });
+    }
+    const before = state();
+    await pick("C");
+    await pick("C");
+    await pick("A");
+    assert.deepEqual(starts, [["A", 0]]);
+    assert.equal(state().playback.sessionId, before.playback.sessionId);
+    assert.deepEqual(state().playback.queueSongIds, mode === "single" ? ["C"] : ["C", "B"]);
+    await finish();
+    assert.equal(state().playback.currentSongId, "C");
+    await send("PAUSE_PLAYBACK");
+    await pick("B");
+    const after = state();
+    assert.equal(after.playback.isPlaying, true);
+    assert.equal(after.playback.currentSongId, "B");
+    assert.equal(after.playback.queueSongIds[0], "C");
+    assert.deepEqual(after.playback.listSongIds.slice().sort(), ["A", "B", "C"]);
+    assert.deepEqual(after.playlists, before.playlists);
+    assert.deepEqual(starts.at(-1), ["B", 0]);
+    await finish();
+    assert.equal(state().playback.currentSongId, "C");
+    assert.equal(state().playback.mode, mode);
+  });
+
+  test("a favorite starts before an unstarted list in " + mode, async () => {
+    const { send, state } = setup(null, async () => ({ ok: true }));
+    await send("SET_PLAYBACK_MODE", { mode });
+    await send("ADD_FAVORITE_TO_PLAYBACK", { songId: "A" });
+    await send("UPDATE_SONG", { payload: { songId: "C", startTime: 25, endTime: 35 } });
+    await send("PLAY_FAVORITE", { songId: "C" });
+    assert.equal(state().playback.currentSongId, "C");
+    assert.deepEqual(state().playback.queueSongIds, ["A"]);
+    await send("NEXT_SONG");
+    assert.equal(state().playback.currentSongId, "A");
+  });
+
   test("selected segments play next in timeline order before continuing " + mode, async () => {
     const { send, state } = setup(null, async () => ({ ok: true }));
     await send("SET_PLAYBACK_MODE", { mode });

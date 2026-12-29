@@ -5,12 +5,17 @@ const path = require("node:path");
 const vm = require("node:vm");
 
 const code = fs.readFileSync(path.join(__dirname, "../src/audio/level.js"), "utf8");
+const utils = fs.readFileSync(path.join(__dirname, "../src/lib/utils.js"), "utf8");
 const song = { bvid: "BVtest", page: 1, startTime: 10, endTime: 100 };
 
 function profile() {
   const storage = new Map();
   const localStorage = { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) };
-  return () => vm.runInNewContext(code + "\nClipLevel", { localStorage });
+  return () => {
+    const sandbox = { localStorage };
+    sandbox.self = sandbox;
+    return vm.runInNewContext(utils + "\n" + code + "\nClipLevel", sandbox);
+  };
 }
 
 function listen(level, db, count) {

@@ -68,6 +68,8 @@ function setup(accept, streams = audio) {
       };
     }
   });
+  sandbox.self = sandbox;
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../src/lib/utils.js"), "utf8"), sandbox);
   vm.runInContext(player, sandbox);
   const send = (type, fields) => sandbox.handle({ type, sessionId: "session", ...fields });
   async function advance(ms) {
@@ -94,6 +96,29 @@ test("manual gain follows the active output across bypass, recovery and preloade
   assert.equal(elements[1].trimDb, 0.5);
   await send("SET_NORMALIZATION", { enabled: true });
   assert.equal(elements[1].trimDb, 0.5);
+});
+
+test("clip trim stacks with global gain, survives recovery and does not spill into a preloaded song", async () => {
+  const { send, elements, advance } = setup(() => true);
+  const next = { ...song, id: "b", startTime: 70, endTime: null };
+  await send("START", { song, next, trimDb: -1, clipTrimDb: 2 });
+  assert.equal(elements[0].trimDb, 1);
+  const update = { clipKey: "BV1000000000:1:12:70", clipTrimDb: 2.5 };
+  await send("SET_CLIP_TRIM", update);
+  assert.equal(elements[0].trimDb, 1.5);
+  await send("SET_VOLUME_TRIM", { trimDb: -0.5 });
+  await send("SET_NORMALIZATION", { enabled: false });
+  assert.equal(elements[0].trimDb, 2);
+  await advance(8100);
+  assert.equal(elements[2].trimDb, 2);
+  assert.equal(elements[1].trimDb, undefined);
+  await send("UPDATE_SONG", { song: { ...song, startTime: 20 }, clipTrimDb: -2 });
+  await send("SET_CLIP_TRIM", update);
+  assert.equal(elements[2].trimDb, -2.5);
+  const result = await send("START", { song: next, sessionId: "next", trimDb: -0.5 });
+  assert.ok(result.warmed);
+  await send("SET_CLIP_TRIM", update);
+  assert.equal(elements[1].trimDb, -0.5);
 });
 
 test("opaque audio uses the media volume fallback, never exceeding unity", async () => {

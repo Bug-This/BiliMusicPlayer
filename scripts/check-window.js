@@ -162,6 +162,14 @@ async function main() {
     const mainButton = popup.locator("#play-toggle-button");
     const buttonBounds = await mainButton.boundingBox();
     assert.equal(await readout.isVisible(), false);
+    const shiftStep = node => node.dispatchEvent(new KeyboardEvent("keydown", {
+      key: "ArrowUp", shiftKey: true, bubbles: true, cancelable: true
+    }));
+    assert.equal(await mainButton.evaluate(shiftStep), true, "No current song: leave Shift+Up alone");
+    await worker.evaluate(() => BiliMusicStorage.updateState(state => {
+      state.playback.currentSongId = "test";
+    }));
+    await popup.locator("#original-link:not([hidden])").waitFor();
     await checkRepeat(popup, 1, 1, 500, false);
     await checkRepeat(popup, -1, -1, 350, false);
     await checkRepeat(popup, 1, 1, 120, true);
@@ -179,6 +187,7 @@ async function main() {
     await popup.locator("#clip-section h3").click();
     await popup.locator("#cut-time").scrollIntoViewIfNeeded();
     await popup.locator("#cut-time").press("ArrowDown");
+    assert.equal(await popup.locator("#cut-time").evaluate(shiftStep), true);
     await expectTrim(-0.5);
     await popup.locator("#play-toggle-button").scrollIntoViewIfNeeded();
     await popup.locator("#play-toggle-button").press("Control+ArrowDown");
@@ -226,6 +235,18 @@ async function main() {
       return feedback.closest("#play-toggle-button") &&
         feedback.getBoundingClientRect().width > 0 && feedback.textContent.includes("+2 dB");
     }, null, { polling: 50 });
+    await host.evaluate(() => {
+      const doc = documentPictureInPicture.window.document;
+      doc.body.dispatchEvent(new KeyboardEvent("keydown", {
+        key: "ArrowDown", shiftKey: true, bubbles: true, cancelable: true
+      }));
+    });
+    await host.waitForFunction(() => {
+      const doc = documentPictureInPicture.window.document;
+      const feedback = doc.querySelector("#volume-feedback[data-clip]");
+      return feedback?.textContent.includes("-0.5 dB") && feedback.querySelector("small svg").getBoundingClientRect().width > 0;
+    }, null, { polling: 50 });
+    await expectTrim(2);
     console.log("Popup and mini PiP volume keys, edit exclusions and repeat limit passed");
     assert.ok(Math.abs(cycle[0]) < 1 && cycle[1] < -30 && Math.abs(cycle[2]) < 1);
     assert.equal(await host.evaluate(() => document.body.scrollHeight > innerHeight), false);
@@ -362,8 +383,30 @@ async function main() {
     }
     await view.emulateMedia({ reducedMotion: "reduce" });
     await view.locator("#volume-feedback").waitFor({ state: "hidden" });
+    await view.setViewportSize({ width: 304, height: 68 });
+    await view.locator('main[data-mini="true"]').waitFor();
+    for (let i = 0; i < 13; i++) await view.keyboard.press("Shift+ArrowDown");
+    const clipFeedback = view.locator("#play-toggle-button #volume-feedback[data-clip]");
+    await clipFeedback.filter({ hasText: "-6 dB" }).waitFor();
+    await view.keyboard.press("Shift+ArrowUp");
+    await clipFeedback.filter({ hasText: "-5.5 dB" }).waitFor();
+    const fitsClip = await clipFeedback.evaluate(node => {
+      const icon = node.querySelector("small svg").getBoundingClientRect();
+      const unit = node.querySelector("small");
+      const number = node.querySelector("#volume-number").getBoundingClientRect();
+      const face = node.getBoundingClientRect();
+      return icon.width > 0 && icon.width <= parseFloat(getComputedStyle(unit).fontSize) * 1.2 &&
+        number.top >= face.top + 2 && icon.bottom <= face.bottom - 2;
+    });
+    assert.ok(fitsClip, "Clip readout must fit inside the mini play button");
+    await view.screenshot({ path: path.join(root, ".playwright-artifacts/clip-trim-mini.png") });
+    for (let i = 0; i < 11; i++) await view.keyboard.press("Shift+ArrowUp");
+    await clipFeedback.filter({ hasText: "0 dB" }).waitFor();
+    assert.deepEqual(await worker.evaluate(async () => Object.keys(await chrome.storage.local.get(null))
+      .filter(key => key.startsWith(BiliMusicConstants.CLIP_TRIM_PREFIX))), []);
     await view.keyboard.press("ArrowUp");
     await view.locator("#play-toggle-button #volume-feedback").filter({ hasText: "+2.5 dB" }).waitFor();
+    assert.equal(await clipFeedback.count(), 0);
     assert.equal(await view.locator(".bmp-orb").evaluate(node => node.getAnimations({ subtree: true }).length), 0);
     await view.waitForFunction(() => !document.querySelector("#current-song-label").getAnimations().length);
     await worker.evaluate(() => BiliMusicStorage.updateState(state => { state.songs.test.name = "海"; }));

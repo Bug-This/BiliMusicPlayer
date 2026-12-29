@@ -418,7 +418,16 @@
     letter-spacing: .02em;
     font-weight: 600;
   }
-  & .bmp-main .bmp-volume :is(svg, [data-role="volume-percent"]) { display: none; }
+  & .bmp-main .bmp-volume > :is(svg, [data-role="volume-percent"]) { display: none; }
+  & .bmp-volume small svg { display: none; }
+  & .bmp-volume[data-clip] small svg {
+    display: inline-block;
+    width: 1.15em;
+    height: 1.15em;
+    margin-right: .12em;
+    vertical-align: -.14em;
+    color: inherit;
+  }
   & .bmp-main:has(.bmp-volume:not([hidden])) .bmp-glyph { opacity: 0; }
   &[data-buffering] .bmp-main::after {
     content: "";

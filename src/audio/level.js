@@ -3,9 +3,7 @@ const LEVEL_CACHE = "biliMusicLevels.v1";
 const MIN_BLOCKS = 30;
 const TARGET_DB = -18;
 
-function clipKey(song) {
-  return [song.bvid, song.page, song.startTime, song.endTime ?? "end"].join(":");
-}
+const { clipKey } = BiliMusicUtils;
 
 function loadLevels() {
   try {

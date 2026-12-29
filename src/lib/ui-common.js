@@ -407,7 +407,7 @@
                   <span class="bmp-glyph" data-role="play-glyph">${icon("play")}</span>
                   <span class="bmp-volume" data-role="volume-feedback" role="status" aria-atomic="true" hidden>
                     ${icon("volume")}
-                    <span data-role="volume-value"><span data-role="volume-number"></span> <small>dB</small></span>
+                    <span data-role="volume-value"><span data-role="volume-number"></span> <small>${icon("note")}dB</small></span>
                     <span data-role="volume-percent"></span>
                   </span>
                 </span>
@@ -703,6 +703,17 @@
         send("GET_PLAYBACK_POSITION", { sessionId: playback.sessionId });
     }
 
+    function updateLevelHint(p, info) {
+      const signed = db => (db > 0 ? "+" : "") + db + " dB";
+      let title = p.normalizeAudio ? "自动调平，点击关闭" : "自动调平已关闭，点击开启";
+      if (p.normalizeAudio && info) {
+        title = info.levelDb == null ? "本次音轨无法自动调平"
+          : "自动调平 " + signed(info.levelDb) + "，点击关闭";
+      }
+      const manual = info?.clipTrimDb ? "单曲 " + signed(info.clipTrimDb) + " · " : "";
+      el["level-button"].title = title + "\n" + manual + "Shift + ↑ / ↓ 微调单曲";
+    }
+
     function closeTrim() {
       trimming = null;
       el["trim-editor"].hidden = true;
@@ -776,11 +787,7 @@
             main.title = waiting ? waiting + "，点击暂停" : "暂停";
             main.setAttribute("aria-label", main.title);
           }
-          if (playback.audioOnly && playback.normalizeAudio && !playback.pendingSongId) {
-            const db = info.levelDb;
-            el["level-button"].title = db == null ? "本次音轨无法调平，按原音量播放"
-              : "自动调平中，当前目标 " + (db > 0 ? "+" : "") + db + " dB，点击关闭";
-          }
+          if (playback.audioOnly) updateLevelHint(state.playback, info);
           sourceDuration = info.sourceDuration;
           updateTime(info.elapsed, info.duration, true);
         }
@@ -917,7 +924,7 @@
       const level = el["level-button"];
       level.hidden = !p.audioOnly;
       level.setAttribute("aria-pressed", String(p.normalizeAudio));
-      level.title = p.normalizeAudio ? "自动调平各首歌曲的音量，点击关闭" : "原音量播放，点击开启自动调平";
+      updateLevelHint(p);
       const song = state.songs[p.currentSongId];
       if (trimming && (trimming.id !== song?.id || trimming.updatedAt !== song?.updatedAt)) closeTrim();
       const owner = song && state.playlists.find(playlist => playlist.songIds.includes(song.id));
@@ -1046,7 +1053,7 @@
       };
     }
 
-    function showVolume({ trimDb, volume }, step) {
+    function showVolume({ trimDb, volume }, step, single) {
       if (!Number.isFinite(trimDb)) return;
       const db = Math.round(trimDb * 10) / 10;
       const bounds = main.getBoundingClientRect();
@@ -1056,7 +1063,10 @@
       if (feedback.parentElement !== target) target.append(feedback);
       const value = el["volume-value"];
       const next = volume === 0 ? "0%" : (db > 0 ? "+" : "") + db;
-      const changed = el["volume-number"].textContent !== next || feedback.hidden;
+      const changed = el["volume-number"].textContent !== next || feedback.hidden ||
+        feedback.hasAttribute("data-clip") !== single;
+      feedback.toggleAttribute("data-clip", single);
+      feedback.setAttribute("aria-label", (single ? "单曲音量 " : "全局音量 ") + next + (volume === 0 ? "" : " dB"));
       el["volume-number"].textContent = next;
       value.querySelector("small").hidden = volume === 0;
       el["volume-percent"].textContent = volume ? Math.round(volume * 100) + "%" : "";
@@ -1083,17 +1093,24 @@
       if (!p || !options.visible() || (options.popup && event.currentTarget !== root.ownerDocument)) return;
       if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
       if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey ||
-          event.shiftKey || event.target.isContentEditable || event.target.closest?.("input, textarea, select")) return;
+          event.target.isContentEditable || event.target.closest?.("input, textarea, select")) return;
+      const single = event.shiftKey;
+      if (single && (!p.audioOnly || !p.currentSongId)) return;
+      const clipKey = single ? BiliMusicUtils.clipKey(state.songs[p.currentSongId]) : undefined;
       if (!p.audioOnly && (!p.sessionId || !Number.isInteger(p.controllerTabId))) return;
       event.preventDefault();
       event.stopPropagation();
       const request = ++volumeRequest;
       const step = event.key === "ArrowUp" ? 1 : -1;
       try {
-        const result = await send("VOLUME_STEP", { step,
+        const result = await send("VOLUME_STEP", { step, clipKey,
           audioOnly: p.audioOnly, sessionId: p.sessionId });
-        if (request === volumeRequest && state.playback.audioOnly === p.audioOnly &&
-            (p.audioOnly || state.playback.sessionId === p.sessionId)) showVolume(result, step);
+        const active = state.playback;
+        if (result.ignored || request !== volumeRequest || active.audioOnly !== p.audioOnly) return;
+        if ((!p.audioOnly || single) && active.sessionId !== p.sessionId) return;
+        if (single && (active.currentSongId !== p.currentSongId ||
+            BiliMusicUtils.clipKey(state.songs[active.currentSongId]) !== clipKey)) return;
+        showVolume(result, step, single);
       } catch (error) {
         console.warn(error);
       }
@@ -1151,7 +1168,9 @@
       const name = summary.querySelector(".bmp-song-title");
       name.textContent = song.name;
       name.title = song.name + " · " + rangeText(song);
-      summary.prepend(button("play", "播放 " + song.name, () => play("PLAY_SONG", { songId: song.id })));
+      const pick = button("play", "播放 " + song.name, () => play("PLAY_FAVORITE", { songId: song.id }));
+      pick.title = "播放中排到下一首，未播放时立即播放";
+      summary.prepend(pick);
       const add = button("add", "加入播放清单", async () => {
         await send("ADD_FAVORITE_TO_PLAYBACK", { songId: song.id });
       });
@@ -1299,7 +1318,8 @@
 
     function render(next) {
       const previous = state?.playback;
-      if (previous?.audioOnly !== next.playback.audioOnly) hideVolume();
+      if (previous?.audioOnly !== next.playback.audioOnly ||
+          (feedback.hasAttribute("data-clip") && previous.currentSongId !== next.playback.currentSongId)) hideVolume();
       state = next;
       if (!options.floating) renderLibrary();
       renderPlayer(previous);

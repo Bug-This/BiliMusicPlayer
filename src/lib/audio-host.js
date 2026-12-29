@@ -4,20 +4,26 @@ let ruleReady = false;
 
 const trimKey = BiliMusicConstants.AUDIO_TRIM_KEY;
 const trimLimit = BiliMusicConstants.TRIM_LIMIT_DB;
-async function readTrim() {
-  const value = (await chrome.storage.local.get(trimKey))[trimKey];
-  return Number.isFinite(value) ? Math.max(-trimLimit, Math.min(trimLimit, value)) : 0;
+const clipTrimLimit = BiliMusicConstants.CLIP_TRIM_LIMIT_DB;
+function trimValue(value, limit) {
+  return Number.isFinite(value) ? BiliMusicUtils.clampNumber(value, -limit, limit) : 0;
 }
 
 // Serialize key repeats without rewriting the song library or refreshing the UI.
 let pendingTrim = Promise.resolve();
-function adjustTrim(step) {
+function adjustTrim(step, clip = null) {
   const operation = pendingTrim.then(async () => {
-    const current = await readTrim();
-    const trimDb = Math.max(-trimLimit, Math.min(trimLimit, current + step * BiliMusicConstants.TRIM_STEP_DB));
+    const key = clip ? BiliMusicConstants.CLIP_TRIM_PREFIX + clip.key : trimKey;
+    const limit = clip ? clipTrimLimit : trimLimit;
+    const current = trimValue((await chrome.storage.local.get(key))[key], limit);
+    const trimDb = trimValue(current + step * BiliMusicConstants.TRIM_STEP_DB, limit);
     if (trimDb !== current) {
-      await chrome.storage.local.set({ [trimKey]: trimDb });
-      await audioCommand("SET_VOLUME_TRIM", null, { trimDb });
+      if (clip && trimDb === 0) await chrome.storage.local.remove(key);
+      else await chrome.storage.local.set({ [key]: trimDb });
+      if (!clip) await audioCommand("SET_VOLUME_TRIM", null, { trimDb });
+      else if (clip.sessionId) {
+        await audioCommand("SET_CLIP_TRIM", clip.sessionId, { clipKey: clip.key, clipTrimDb: trimDb });
+      }
     }
     return { ok: true, trimDb };
   });
@@ -65,7 +71,13 @@ async function audioCommand(type, sessionId, data = {}) {
       openingAudio = openAudio().finally(() => { openingAudio = null; });
     }
     if (openingAudio) await openingAudio;
-    if (type === "START") data.trimDb = await readTrim();
+    if (type === "START" || type === "UPDATE_SONG") {
+      await pendingTrim;
+      const key = BiliMusicConstants.CLIP_TRIM_PREFIX + BiliMusicUtils.clipKey(data.song);
+      const saved = await chrome.storage.local.get([trimKey, key]);
+      if (type === "START") data.trimDb = trimValue(saved[trimKey], trimLimit);
+      data.clipTrimDb = trimValue(saved[key], clipTrimLimit);
+    }
     const result = await chrome.runtime.sendMessage({ target: "audio", type, sessionId, ...data });
     return result || { ok: false, error: "后台音频不可用，请重试" };
   } catch (error) {

@@ -127,6 +127,10 @@
     ].join("::");
   }
 
+  function clipKey(song) {
+    return [song.bvid, song.page, song.startTime, song.endTime ?? "end"].join(":");
+  }
+
   function buildSongUrl(song, overrideTime, options) {
     if (!song || !song.bvid) {
       return "https://www.bilibili.com";
@@ -181,6 +185,7 @@
     buildSongUrl: buildSongUrl,
     cleanVideoTitle: cleanVideoTitle,
     clampNumber: clampNumber,
+    clipKey: clipKey,
     formatTime: formatTime,
     preciseTime: preciseTime,
     splitTitle: splitTitle,

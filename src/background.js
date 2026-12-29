@@ -275,10 +275,42 @@ function nextTrack(playback, automatic) {
   return playback.queueSongIds.shift();
 }
 
+function selectFavorite(draft, songId) {
+  const song = draft.songs[songId];
+  if (!song || !findPlaylistContainingSong(draft, songId)) {
+    throw new Error("收藏中找不到这首歌");
+  }
+  const p = draft.playback;
+  // The same clip can have different IDs in separate favorites or a temporary list.
+  if (!p.listSongIds.includes(songId)) {
+    songId = p.listSongIds.find(id => {
+      const other = draft.songs[id];
+      return other.bvid === song.bvid && other.page === song.page &&
+        other.startTime === song.startTime && other.endTime === song.endTime;
+    }) || songId;
+  }
+  if (p.isPlaying || p.pendingSongId) {
+    if (songId !== p.currentSongId) prioritizeSongs(p, [songId]);
+    return null;
+  }
+  if (songId === p.currentSongId) return draft.songs[songId];
+
+  // Keep the displaced head next, without restarting a shuffle round or clearing repeat overrides.
+  const head = p.currentSongId || p.queueSongIds[0] || p.listSongIds[0];
+  const displaced = head && head !== songId ? [head] : [];
+  const upcoming = [...new Set([...displaced, ...p.queueSongIds])].filter(id => id !== songId);
+  const sequential = p.mode === "sequential";
+  p.listSongIds = [...new Set([songId, ...(sequential ? upcoming : displaced), ...p.listSongIds])];
+  p.currentSongId = songId;
+  p.queueSongIds = sequential ? p.listSongIds.slice(1) : upcoming;
+  return draft.songs[songId];
+}
+
 function selectTrack(draft, options) {
   var playback = draft.playback;
   var previous = playback.currentSongId;
   var songId = options.songId;
+  if (options.favorite) return selectFavorite(draft, songId);
   if (options.playFavorites) {
     var playlist = findPlaylistById(draft, draft.activePlaylistId);
     if (!playlist || !playlist.songIds.length) {
@@ -372,7 +404,7 @@ async function startSongPlayback(options) {
   if (options.handoff && (!state.playback.audioOnly || state.playback.sessionId)) {
     return { ok: true, ignored: true };
   }
-  if (!options.playFavorites && !options.append && !state.playback.listSongIds.length) {
+  if (!options.playFavorites && !options.favorite && !options.append && !state.playback.listSongIds.length) {
     return { ok: false, error: "播放清单为空" };
   }
   var sessionId = BiliMusicUtils.generateId("playback");
@@ -396,9 +428,12 @@ async function startSongPlayback(options) {
     if (options.automatic && !audioOnly && !matchesSession(draft.playback, options.message, options.sender)) {
       return;
     }
+    const previous = draft.playback.currentSongId;
     song = selectTrack(draft, options);
+    if (!song) return;
     draft.playback.controllerTabId = controllerTab?.id ?? null;
-    if (!audioOnly || !options.resume) draft.playback.pausedAt = 0;
+    const resume = options.resume || (options.favorite && song.id === previous);
+    if (!audioOnly || !resume) draft.playback.pausedAt = 0;
     draft.playback.sessionId = sessionId;
     draft.playback.pendingSongId = song.id;
     draft.playback.playbackError = null;
@@ -417,6 +452,11 @@ async function startSongPlayback(options) {
       song, next: nextAudioTrack(nextState), elapsed: nextState.playback.pausedAt
     });
     const settled = await settlePlayback(sessionId, response);
+    // Queue changes during START are skipped by the storage listener until the track is ready.
+    if (response.ok && settled.playback.sessionId === sessionId &&
+        settled.playback.queueSongIds[0] !== nextState.playback.queueSongIds[0]) {
+      await audioCommand("QUEUE", sessionId, { next: nextAudioTrack(settled) });
+    }
     return { ...response, state: settled };
   }
 
@@ -1025,7 +1065,16 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
           return;
         case "VOLUME_STEP": {
           if (message.step !== 1 && message.step !== -1) throw new Error("无效的音量调整");
-          if (message.audioOnly) {
+          if (message.clipKey != null) {
+            const { playback: p, songs } = await BiliMusicStorage.getState();
+            const song = songs[p.currentSongId];
+            if (!p.audioOnly || !song || p.sessionId !== message.sessionId ||
+                message.clipKey !== BiliMusicUtils.clipKey(song)) {
+              sendResponse({ ok: true, ignored: true });
+              return;
+            }
+            sendResponse(await adjustTrim(message.step, { key: message.clipKey, sessionId: p.sessionId }));
+          } else if (message.audioOnly) {
             sendResponse(await adjustTrim(message.step));
           } else {
             const p = (await BiliMusicStorage.getState()).playback;
@@ -1131,6 +1180,9 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
           return;
         case "PLAY_SONG":
           sendResponse(await startSongPlayback({ songId: message.songId, append: true, tabId: message.tabId }));
+          return;
+        case "PLAY_FAVORITE":
+          sendResponse(await startSongPlayback({ songId: message.songId, favorite: true, tabId: message.tabId }));
           return;
         case "PLAY_ACTIVE_PLAYLIST":
           sendResponse(await startSongPlayback({ playFavorites: true }));
